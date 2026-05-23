@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>17 Days Italy Trip Mapping</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/leaflet-polylinedecorator/dist/leaflet.polylineDecorator.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc;
+            color: #1e293b;
+            overflow: hidden;
+        }
+        #map {
+            height: 100%;
+            width: 100%;
+            z-index: 10;
+        }
+        
+        /* Custom Leaflet Popups */
+        .custom-popup .leaflet-popup-content-wrapper {
+            border-radius: 12px;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+        }
+        .custom-popup .leaflet-popup-content {
+            margin: 16px;
+        }
+        
+        /* Marker Styling */
+        .marker-icon {
+            color: white;
+            border-radius: 50%;
+            border: 2px solid white;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            text-align: center;
+            line-height: 28px;
+            font-weight: bold;
+            font-size: 14px;
+            transition: transform 0.2s;
+        }
+        .marker-icon:hover {
+            transform: scale(1.1);
+        }
+        
+        /* Region Colors */
+        .marker-icon-rome { background-color: #ef4444; }
+        .marker-icon-tuscany { background-color: #10b981; }
+        .marker-icon-north { background-color: #8b5cf6; }
+        .marker-icon-south { background-color: #f59e0b; }
+        .marker-icon-venice { background-color: #06b6d4; }
+        .marker-icon-active { border: 3px solid #fbbf24; box-shadow: 0 0 15px rgba(251, 191, 36, 0.8); z-index: 1000 !important; }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+        /* Slide Transitions */
+        .slide-panel {
+            transition: transform 0.3s ease-in-out;
+            will-change: transform;
+        }
+        .slide-hidden {
+            transform: translateX(-100%);
+        }
+        .slide-active {
+            transform: translateX(0);
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col md:flex-row">
+
+    <!-- Sidebar Container -->
+    <div class="w-full md:w-[400px] lg:w-[450px] h-[50vh] md:h-screen bg-white shadow-xl z-20 flex flex-col relative overflow-hidden shrink-0">
+        
+        <!-- Header: Flight Selection -->
+        <div class="p-5 border-b border-gray-100 bg-white relative z-30 shadow-sm">
+            <h1 class="text-xl font-bold text-gray-800 flex items-center gap-2 mb-4">
+                <i class="fa-solid fa-plane-departure text-blue-600"></i> 17 Days Italy Trip Mapping
+            </h1>
+            
+            <div class="space-y-3">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 text-center text-gray-400"><i class="fa-solid fa-plane-arrival"></i></div>
+                    <div class="flex-1">
+                        <label class="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">Start Point (Arrival)</label>
+                        <select id="start-airport" onchange="generateDynamicRoute()" class="w-full bg-gray-50 border border-gray-200 text-gray-700 rounded-md py-2 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            <option value="ROME">Rome (FCO)</option>
+                            <option value="MILAN">Milan (MXP)</option>
+                            <option value="VENICE">Venice (VCE)</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <div class="flex items-center gap-3">
+                    <div class="w-10 text-center text-gray-400"><i class="fa-solid fa-plane-departure"></i></div>
+                    <div class="flex-1">
+                        <label class="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">End Point (Departure)</label>
+                        <select id="end-airport" onchange="generateDynamicRoute()" class="w-full bg-gray-50 border border-gray-200 text-gray-700 rounded-md py-2 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            <option value="ROME">Rome (FCO)</option>
+                            <option value="MILAN" selected>Milan (MXP)</option>
+                            <option value="VENICE">Venice (VCE)</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- View 1: Itinerary Timeline -->
+        <div id="itinerary-view" class="slide-panel slide-active absolute top-[210px] bottom-0 w-full overflow-y-auto bg-white p-6 pb-20">
+            <div id="timeline-container" class="space-y-0">
+                <!-- Dynamically populated -->
+            </div>
+        </div>
+
+        <!-- View 2: Distance & Transport Calculator -->
+        <div id="distance-view" class="slide-panel slide-hidden absolute top-[210px] bottom-0 w-full bg-gray-50 flex flex-col z-40">
+            <div class="p-4 bg-white border-b flex items-center justify-between sticky top-0 z-10 shadow-sm">
+                <button onclick="showItineraryView()" class="text-blue-600 hover:text-blue-800 text-sm font-semibold flex items-center gap-1 transition-colors">
+                    <i class="fa-solid fa-arrow-left"></i> Back to Route
+                </button>
+                <span class="text-xs font-bold text-gray-400 uppercase tracking-widest">Travel Info</span>
+            </div>
+            
+            <div class="p-5 bg-blue-600 text-white shrink-0">
+                <p class="text-blue-200 text-sm mb-1">Distances from</p>
+                <h2 id="distance-origin-name" class="text-2xl font-bold flex items-center gap-2">
+                    <i class="fa-solid fa-location-dot"></i> <span>Location Name</span>
+                </h2>
+            </div>
+            
+            <div id="distance-list" class="flex-1 overflow-y-auto p-4 space-y-3">
+                <!-- Dynamically populated distances -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Map Container -->
+    <div class="flex-1 h-[50vh] md:h-screen relative z-0">
+        <div id="map"></div>
+    </div>
+
+    <script>
+        // --- 1. DATA DEFINITIONS ---
+        
+        // Coordinates for airports to act as start/end anchors for sorting
+        const airports = {
+            "ROME": { lat: 41.7999, lng: 12.2462 },
+            "MILAN": { lat: 45.6301, lng: 8.7255 },
+            "VENICE": { lat: 45.5053, lng: 12.3397 }
+        };
+
+        // All Points of Interest
+        const locations = {
+            "vatican": { id: "vatican", name: "Vatican Museums", lat: 41.9065, lng: 12.4536, rating: "4.6", reviews: "203,907", category: "Art museum", theme: "rome" },
+            "colosseum": { id: "colosseum", name: "Colosseum", lat: 41.8902, lng: 12.4922, rating: "4.8", reviews: "493,652", category: "Historical landmark", theme: "rome" },
+            "pantheon": { id: "pantheon", name: "Pantheon", lat: 41.8986, lng: 12.4769, rating: "4.8", reviews: "279,925", category: "Historical landmark", theme: "rome" },
+            "navona": { id: "navona", name: "Piazza Navona", lat: 41.8992, lng: 12.4731, rating: "4.7", reviews: "213,782", category: "Plaza", theme: "rome" },
+            "trevi": { id: "trevi", name: "Trevi Fountain", lat: 41.9009, lng: 12.4833, rating: "4.7", reviews: "506,446", category: "Fountain", theme: "rome" },
+            "keyhole": { id: "keyhole", name: "Knights of Malta Keyhole", lat: 41.8828, lng: 12.4782, rating: "4.3", reviews: "647", category: "Tourist attraction", theme: "rome" },
+            
+            "monachile": { id: "monachile", name: "Lama Monachile", lat: 40.9968, lng: 17.2159, rating: "4.7", reviews: "21,084", category: "Tourist attraction", theme: "south" },
+            
+            "saturnia": { id: "saturnia", name: "Terme di Saturnia", lat: 42.6644, lng: 11.5137, rating: "3.9", reviews: "2,326", category: "Thermal baths", theme: "tuscany" },
+            "tombolo": { id: "tombolo", name: "Tombolo Talasso Resort", lat: 43.1818, lng: 10.5401, rating: "4.4", reviews: "1,666", category: "5-star hotel", link: "https://www.instagram.com/reel/DVUEDd5idPF/", theme: "tuscany" },
+            "pisa": { id: "pisa", name: "Tower of Pisa", lat: 43.7230, lng: 10.3966, rating: "4.7", reviews: "192,926", category: "Historical place", theme: "tuscany" },
+            "vivoli": { id: "vivoli", name: "Vivoli", lat: 43.7690, lng: 11.2605, rating: "4.5", reviews: "7,874", category: "$$ · Ice Cream", theme: "tuscany" },
+            "cathedral": { id: "cathedral", name: "Cathedral of S.Maria del Fiore", lat: 43.7731, lng: 11.2560, rating: "4.8", reviews: "108,740", category: "Cathedral", theme: "tuscany" },
+            "david": { id: "david", name: "David (Sculpture)", lat: 43.7769, lng: 11.2587, rating: "4.9", reviews: "20,547", category: "Sculpture", theme: "tuscany" },
+            
+            "arsenale": { id: "arsenale", name: "Arsenale di Venezia", lat: 45.4330, lng: 12.3533, rating: "4.6", reviews: "11,462", category: "Historical place", link: "https://www.instagram.com/reel/DS44xGfgL-K/", theme: "venice" },
+            
+            "burton": { id: "burton", name: "The Burton Juice", lat: 45.4642, lng: 9.1900, rating: "4.2", reviews: "547", category: "€20–30 · Pub", theme: "north" },
+            "como": { id: "como", name: "Lake Como", lat: 45.9860, lng: 9.2619, rating: "4.8", reviews: "13,740", category: "Lake", theme: "north" }
+        };
+
+        // Grouping points by Region for macro-routing
+        const regionsConfig = {
+            rome: { name: "Rome Highlights", points: ["vatican", "colosseum", "pantheon", "navona", "trevi", "keyhole"], days: 4 },
+            south: { name: "Puglia Coast", points: ["monachile"], days: 3 },
+            tuscany: { name: "Tuscany & Florence", points: ["saturnia", "tombolo", "pisa", "vivoli", "cathedral", "david"], days: 5 },
+            venice: { name: "Venice Canals", points: ["arsenale"], days: 2 },
+            north: { name: "Milan & Lakes", points: ["burton", "como"], days: 3 }
+        };
+
+        // Macro-route definitions based on Start/End combinations
+        // Ensures regions are visited in a geographically logical order
+        const routePatterns = {
+            "ROME-ROME": ["rome", "south", "venice", "north", "tuscany"], // Khép vòng tròn từ Nam lên Bắc rồi về Tuscany/Rome
+            "ROME-MILAN": ["rome", "south", "tuscany", "venice", "north"],
+            "ROME-VENICE": ["rome", "south", "tuscany", "north", "venice"],
+            "MILAN-MILAN": ["north", "venice", "tuscany", "rome", "south"], // Khép vòng tròn 
+            "MILAN-ROME": ["north", "venice", "tuscany", "south", "rome"],
+            "MILAN-VENICE": ["north", "tuscany", "rome", "south", "venice"],
+            "VENICE-VENICE": ["venice", "north", "tuscany", "rome", "south"], // Khép vòng tròn
+            "VENICE-ROME": ["venice", "north", "tuscany", "south", "rome"],
+            "VENICE-MILAN": ["venice", "tuscany", "rome", "south", "north"]
+        };
+
+        // State Variables
+        let map, routeLayer, arrowLayer;
+        let markers = {}; // Store by ID for easy access
+        let currentActiveRoute = []; // Array of location objects in order
+        let activeMarkerId = null;
+
+        // --- STREAMING_CHUNK:Core Logic & Math ---
+
+        // Haversine distance formula (returns Kilometers)
+        function calcDistance(lat1, lon1, lat2, lon2) {
+            const R = 6371; 
+            const dLat = (lat2 - lat1) * Math.PI / 180;
+            const dLon = (lon2 - lon1) * Math.PI / 180;
+            const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+                      Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                      Math.sin(dLon/2) * Math.sin(dLon/2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+            return R * c;
+        }
+
+        // Generate dynamic itinerary using Greedy nearest-neighbor sorting per region
+        function generateDynamicRoute() {
+            const startElem = document.getElementById('start-airport');
+            const endElem = document.getElementById('end-airport');
+            
+            if (!startElem || !endElem) return; // Prevent execution if DOM isn't ready
+
+            const startCode = (startElem.value || "ROME").toUpperCase().trim();
+            const endCode = (endElem.value || "MILAN").toUpperCase().trim();
+            const patternKey = `${startCode}-${endCode}`;
+            
+            // Add fallback to a default route to ensure regionOrder is never undefined
+            const regionOrder = routePatterns[patternKey] || ["rome", "south", "tuscany", "venice", "north"];
+            
+            let finalItinerary = [];
+            let currentCoord = airports[startCode] || airports["ROME"];
+            let startDay = 1;
+
+            regionOrder.forEach(regionKey => {
+                const regionData = regionsConfig[regionKey];
+                if (!regionData) return; // Guard against undefined regions
+                
+                let pool = [...regionData.points];
+                let sortedPoints = [];
+
+                // Greedy sort: find the closest point in the pool to the current coordinate
+                while (pool.length > 0) {
+                    let closestIdx = 0;
+                    let minDistance = Infinity;
+                    
+                    for (let i = 0; i < pool.length; i++) {
+                        const loc = locations[pool[i]];
+                        const dist = calcDistance(currentCoord.lat, currentCoord.lng, loc.lat, loc.lng);
+                        if (dist < minDistance) {
+                            minDistance = dist;
+                            closestIdx = i;
+                        }
+                    }
+                    
+                    // Push closest point and update current coordinate
+                    const selectedId = pool.splice(closestIdx, 1)[0];
+                    sortedPoints.push(selectedId);
+                    currentCoord = locations[selectedId];
+                }
+
+                const endDay = startDay + regionData.days - 1;
+                
+                finalItinerary.push({
+                    regionId: regionKey,
+                    name: regionData.name,
+                    daysText: `Days ${startDay}-${endDay}`,
+                    points: sortedPoints
+                });
+                
+                startDay = endDay + 1;
+            });
+
+            // Thêm mốc quay lại Sân bay khởi hành vào ngày cuối cùng
+            finalItinerary.push({
+                isDeparture: true,
+                name: `Departure from ${endCode.charAt(0) + endCode.slice(1).toLowerCase()} Airport`,
+                daysText: `Day 17`
+            });
+
+            // Flatten for map drawing
+            currentActiveRoute = [];
+            finalItinerary.forEach(group => {
+                if(group.points) {
+                    group.points.forEach(pid => {
+                        if(locations[pid]) currentActiveRoute.push(locations[pid]);
+                    });
+                }
+            });
+
+            renderSidebarTimeline(finalItinerary);
+            updateMap();
+            showItineraryView();
+        }
+
+        function renderSidebarTimeline(itineraryGroups) {
+            const container = document.getElementById('timeline-container');
+            if (!container) return;
+            container.innerHTML = '';
+
+            itineraryGroups.forEach((group, index) => {
+                const stepDiv = document.createElement('div');
+                stepDiv.className = 'relative pl-6 pb-6 border-l-2 border-gray-200 last:border-l-0 last:pb-0';
+
+                // Departure Step (End of trip)
+                if (group.isDeparture) {
+                    stepDiv.innerHTML = `
+                        <div class="absolute -left-[9px] top-0 w-4 h-4 rounded-full bg-red-500 border-4 border-white shadow"></div>
+                        <div class="-mt-1.5">
+                            <span class="text-xs font-bold text-red-600 uppercase tracking-wider">${group.daysText}</span>
+                            <h3 class="text-lg font-bold text-gray-800 mt-1"><i class="fa-solid fa-plane-departure"></i> ${group.name}</h3>
+                        </div>
+                    `;
+                    container.appendChild(stepDiv);
+                    return; // Skip drawing locations for step departure
+                }
+
+                // Normal Region Step
+                let pointsHTML = '';
+                if (group.points) {
+                    group.points.forEach(pid => {
+                        const loc = locations[pid];
+                        if (!loc) return;
+                        let linkHtml = loc.link ? `<a href="${loc.link}" target="_blank" onclick="event.stopPropagation()" class="text-xs text-blue-500 hover:underline mt-1 inline-block"><i class="fa-solid fa-link"></i> Reference Link</a>` : '';
+                        
+                        pointsHTML += `
+                            <div id="card-${loc.id}" onclick="focusMapAndShowDistance('${loc.id}')" class="flex items-start gap-3 mt-3 bg-gray-50 p-3 rounded-lg border border-gray-100 cursor-pointer hover:border-blue-400 hover:bg-blue-50 transition-all">
+                                <div class="mt-1 text-${getThemeColor(loc.theme)}-500"><i class="fa-solid fa-location-dot"></i></div>
+                                <div>
+                                    <h4 class="font-semibold text-gray-800 text-sm">${loc.name}</h4>
+                                    <p class="text-xs text-gray-500 mt-0.5">⭐ ${loc.rating} (${loc.reviews}) • ${loc.category}</p>
+                                    ${linkHtml}
+                                </div>
+                            </div>
+                        `;
+                    });
+                }
+
+                // Bullet dot
+                const dotHtml = `<div class="absolute -left-[9px] top-0 w-4 h-4 rounded-full bg-blue-500 border-4 border-white shadow"></div>`;
+                
+                stepDiv.innerHTML = `
+                    ${dotHtml}
+                    <div class="-mt-1.5">
+                        <span class="text-xs font-bold text-blue-600 uppercase tracking-wider">${group.daysText}</span>
+                        <h3 class="text-lg font-bold text-gray-800 mt-1">${group.name}</h3>
+                        <div class="mt-2 space-y-2">${pointsHTML}</div>
+                    </div>
+                `;
+                container.appendChild(stepDiv);
+            });
+        }
+
+        function getThemeColor(theme) {
+            const colors = { rome: 'red', tuscany: 'emerald', north: 'purple', south: 'amber', venice: 'cyan' };
+            return colors[theme] || 'blue';
+        }
+
+        // --- STREAMING_CHUNK:Map Interaction & Logic ---
+
+        function initMap() {
+            map = L.map('map', { zoomControl: false }).setView([42.5, 12.5], 6);
+            L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+                attribution: '&copy; OpenStreetMap &copy; CARTO',
+                subdomains: 'abcd',
+                maxZoom: 20
+            }).addTo(map);
+
+            // Initial generation
+            generateDynamicRoute();
+        }
+
+        function updateMap() {
+            // Clear existing layers
+            Object.values(markers).forEach(m => map.removeLayer(m));
+            markers = {};
+            if (routeLayer) map.removeLayer(routeLayer);
+            if (arrowLayer) map.removeLayer(arrowLayer);
+
+            let latlngs = [];
+            let bounds = L.latLngBounds();
+
+            // Draw Markers
+            currentActiveRoute.forEach((loc, sIdx) => {
+                const pos = [loc.lat, loc.lng];
+                latlngs.push(pos);
+                bounds.extend(pos);
+
+                const customIcon = L.divIcon({
+                    className: 'custom-div-icon',
+                    html: `<div id="marker-${loc.id}" class="marker-icon marker-icon-${loc.theme} w-7 h-7">${sIdx + 1}</div>`,
+                    iconSize: [28, 28],
+                    iconAnchor: [14, 14],
+                    popupAnchor: [0, -14]
+                });
+
+                const linkHtml = loc.link ? `<a href="${loc.link}" target="_blank" style="color:#3b82f6; text-decoration:none; font-size:12px; display:block; margin-top:5px;">View Reel ↗</a>` : '';
+                const popupContent = `
+                    <div style="font-family: 'Inter', sans-serif; min-width: 160px; text-align:center;">
+                        <h3 style="margin:0 0 4px 0; font-size:15px; font-weight:bold;">${loc.name}</h3>
+                        <p style="margin:0; font-size:12px; color:#64748b;">⭐ ${loc.rating} (${loc.reviews})</p>
+                        ${linkHtml}
+                    </div>
+                `;
+
+                const marker = L.marker(pos, {icon: customIcon})
+                    .bindPopup(popupContent, {className: 'custom-popup'})
+                    .on('click', () => {
+                        focusMapAndShowDistance(loc.id, true);
+                    });
+                
+                marker.addTo(map);
+                markers[loc.id] = marker;
+            });
+
+            // Nối điểm cuối cùng quay lại sân bay kết thúc hành trình
+            const endCode = document.getElementById('end-airport').value;
+            const endCoord = airports[endCode];
+            latlngs.push([endCoord.lat, endCoord.lng]);
+
+            // Draw Route Polyline
+            routeLayer = L.polyline(latlngs, {
+                color: '#3b82f6', weight: 3, opacity: 0.7, dashArray: '6, 8', lineJoin: 'round'
+            }).addTo(map);
+
+            // Add Arrows for direction
+            arrowLayer = L.polylineDecorator(routeLayer, {
+                patterns: [
+                    {
+                        offset: '10%', repeat: '60px', 
+                        symbol: L.Symbol.arrowHead({
+                            pixelSize: 10, polygon: false, 
+                            pathOptions: {stroke: true, color: '#1d4ed8', weight: 2, opacity: 0.8}
+                        })
+                    }
+                ]
+            }).addTo(map);
+
+            map.fitBounds(bounds, { padding: [50, 50] });
+        }
+
+        // --- STREAMING_CHUNK:Distance Calculation & Panel Logic ---
+
+        function focusMapAndShowDistance(locationId, fromMapClick = false) {
+            const loc = locations[locationId];
+            
+            // UI Highlight updates
+            if (activeMarkerId && markers[activeMarkerId]) {
+                document.getElementById(`marker-${activeMarkerId}`)?.classList.remove('marker-icon-active');
+            }
+            activeMarkerId = locationId;
+            document.getElementById(`marker-${locationId}`)?.classList.add('marker-icon-active');
+
+            if (!fromMapClick) {
+                markers[locationId].openPopup();
+                map.flyTo([loc.lat, loc.lng], 10, { duration: 1.0 });
+            }
+
+            // Populate Distance View
+            document.getElementById('distance-origin-name').innerHTML = `<i class="fa-solid fa-location-dot"></i> <span>${loc.name}</span>`;
+            
+            const listContainer = document.getElementById('distance-list');
+            listContainer.innerHTML = '';
+
+            // Calculate distance to all other points in current route, sort by distance
+            let distData = [];
+            currentActiveRoute.forEach(target => {
+                if (target.id === loc.id) return;
+                const dKm = calcDistance(loc.lat, loc.lng, target.lat, target.lng);
+                distData.push({ target, dKm });
+            });
+
+            distData.sort((a, b) => a.dKm - b.dKm);
+
+            distData.forEach(data => {
+                const distStr = Math.round(data.dKm);
+                
+                // Estimate times
+                const carHours = data.dKm / 75; // avg speed
+                const cH = Math.floor(carHours);
+                const cM = Math.round((carHours - cH) * 60);
+                const carStr = cH > 0 ? `${cH}h ${cM}m` : `${cM}m`;
+
+                let trainHtml = '';
+                if (data.dKm > 40) {
+                    const trainHours = data.dKm / 140; // high speed
+                    const tH = Math.floor(trainHours);
+                    const tM = Math.round((trainHours - tH) * 60);
+                    const trainStr = tH > 0 ? `${tH}h ${tM}m` : `${tM}m`;
+                    trainHtml = `<div class="flex items-center gap-1.5 text-blue-600 bg-blue-50 px-2 py-1 rounded text-xs font-medium"><i class="fa-solid fa-train"></i> ${trainStr}</div>`;
+                }
+
+                let flightHtml = '';
+                if (data.dKm > 350) {
+                    flightHtml = `<div class="flex items-center gap-1.5 text-purple-600 bg-purple-50 px-2 py-1 rounded text-xs font-medium"><i class="fa-solid fa-plane"></i> ~1h 20m</div>`;
+                }
+
+                listContainer.innerHTML += `
+                    <div class="bg-white p-3 rounded-lg border border-gray-100 shadow-sm hover:shadow transition-shadow cursor-pointer" onclick="focusMapAndShowDistance('${data.target.id}')">
+                        <div class="flex justify-between items-start mb-2">
+                            <h4 class="font-semibold text-gray-800 text-sm">${data.target.name}</h4>
+                            <span class="text-xs text-gray-400 font-medium">${distStr} km</span>
+                        </div>
+                        <div class="flex gap-2 flex-wrap">
+                            <div class="flex items-center gap-1.5 text-gray-600 bg-gray-100 px-2 py-1 rounded text-xs font-medium"><i class="fa-solid fa-car"></i> ${carStr}</div>
+                            ${trainHtml}
+                            ${flightHtml}
+                        </div>
+                    </div>
+                `;
+            });
+
+            // Slide the panels
+            document.getElementById('itinerary-view').classList.remove('slide-active');
+            document.getElementById('itinerary-view').classList.add('slide-hidden');
+            
+            document.getElementById('distance-view').classList.remove('slide-hidden');
+            document.getElementById('distance-view').classList.add('slide-active');
+        }
+
+        function showItineraryView() {
+            document.getElementById('distance-view').classList.remove('slide-active');
+            document.getElementById('distance-view').classList.add('slide-hidden');
+            
+            document.getElementById('itinerary-view').classList.remove('slide-hidden');
+            document.getElementById('itinerary-view').classList.add('slide-active');
+
+            if (activeMarkerId) {
+                document.getElementById(`marker-${activeMarkerId}`)?.classList.remove('marker-icon-active');
+                map.closePopup();
+                activeMarkerId = null;
+            }
+        }
+
+        // Initialize Map on load
+        window.onload = initMap;
+    </script>
+</body>
+</html>
